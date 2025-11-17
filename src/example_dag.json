@@ -1,0 +1,87 @@
+{
+    "app_name": "example_dag",
+
+    "extract": {
+      "read_source_1": {
+        "module": "extractors.file_reader",
+        "method": "read_csv_batch",
+        "input_params": {
+          "source_path": "s3://bucket/raw/data/",
+          "file_pattern": "*.csv"
+        }
+      },
+      "validate_schema_1": {
+        "module": "extractors.schema_validator",
+        "method": "validate",
+        "input_params": {
+          "schema_path": "configs/schemas/source_schema.json"
+        },
+        "depends_on": ["read_source_1"]
+      },
+      "ingest_raw_1": {
+        "module": "extractors.raw_ingestor",
+        "method": "write_raw",
+        "input_params": {
+          "target_path": "s3://bucket/bronze/"
+        },
+        "depends_on": ["validate_schema_1"]
+      }
+    },
+  
+    "transform": {
+      "clean_data_1": {
+        "module": "transformers.cleaning",
+        "method": "clean_records",
+        "input_params": {
+          "drop_null_threshold": 0.3,
+          "rename_columns": true
+        },
+        "depends_on": ["ingest_raw_1"]
+      },
+      "apply_rules_1": {
+        "module": "transformers.rules",
+        "method": "apply_rules",
+        "input_params": {
+          "ruleset": "configs/rules/business_rules.yaml"
+        },
+        "depends_on": ["clean_data_1"]
+      },
+      "feature_engineering_1": {
+        "module": "transformers.feature_engineering",
+        "method": "build_features",
+        "input_params": {
+          "feature_set": ["feature_a", "feature_b", "feature_c"]
+        },
+        "depends_on": ["apply_rules_1"]
+      }
+    },
+  
+    "load": {
+      "prepare_table_1": {
+        "module": "loaders.table_manager",
+        "method": "create_table_if_not_exists",
+        "input_params": {
+          "table_name": "gold.analytics_table",
+          "schema": "configs/schemas/gold_schema.json"
+        },
+        "depends_on": ["feature_engineering_1"]
+      },
+      "write_target_1": {
+        "module": "loaders.target_writer",
+        "method": "write",
+        "input_params": {
+          "mode": "overwrite"
+        },
+        "depends_on": ["prepare_table_1"]
+      },
+      "publish_event_1": {
+        "module": "loaders.event_publisher",
+        "method": "publish",
+        "input_params": {
+          "topic": "pipeline.success.events"
+        },
+        "depends_on": ["write_target_1"]
+      }
+    }
+  }
+  
