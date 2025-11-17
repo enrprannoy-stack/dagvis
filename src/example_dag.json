@@ -1,87 +1,255 @@
 {
-    "app_name": "example_dag",
+  "app_name": "example_dag_complex",
 
-    "extract": {
-      "read_source_1": {
-        "module": "extractors.file_reader",
-        "method": "read_csv_batch",
-        "input_params": {
-          "source_path": "s3://bucket/raw/data/",
-          "file_pattern": "*.csv"
+  "extract": {
+    "read_source_1": {
+      "module": "extractors.file_reader",
+      "method": "read_csv_batch",
+      "input_params": {
+        "source_path": "s3://bucket/raw/data/",
+        "file_pattern": "*.csv",
+        "batch_size": 5000
+      },
+      "depends_on": []
+    },
+    "read_source_2": {
+      "module": "extractors.api_reader",
+      "method": "fetch_incremental",
+      "input_params": {
+        "base_url": "https://api.example.com/v1/events",
+        "auth_secret_name": "api_events_token",
+        "since_offset_minutes": 60
+      },
+      "depends_on": []
+    },
+    "read_source_3": {
+      "module": "extractors.db_reader",
+      "method": "read_table_chunked",
+      "input_params": {
+        "jdbc_url": "jdbc:postgresql://db.example.com:5432/app",
+        "table": "customers",
+        "chunk_size": 10000
+      },
+      "depends_on": []
+    },
+    "validate_schema_1": {
+      "module": "extractors.schema_validator",
+      "method": "validate",
+      "input_params": {
+        "schema_path": "configs/schemas/source_schema_file.json",
+        "on_error": "reject_row"
+      },
+      "depends_on": ["read_source_1"]
+    },
+    "validate_schema_2": {
+      "module": "extractors.schema_validator",
+      "method": "validate",
+      "input_params": {
+        "schema_path": "configs/schemas/source_schema_api.json",
+        "on_error": "log_and_continue"
+      },
+      "depends_on": ["read_source_2"]
+    },
+    "validate_schema_3": {
+      "module": "extractors.schema_validator",
+      "method": "validate",
+      "input_params": {
+        "schema_path": "configs/schemas/source_schema_db.json",
+        "on_error": "fail_fast"
+      },
+      "depends_on": ["read_source_3"]
+    },
+    "union_raw_1": {
+      "module": "extractors.raw_union",
+      "method": "union_dataframes",
+      "input_params": {
+        "union_strategy": "align_columns",
+        "fill_missing_with": null
+      },
+      "depends_on": [
+        "validate_schema_1",
+        "validate_schema_2",
+        "validate_schema_3"
+      ]
+    },
+    "ingest_raw_1": {
+      "module": "extractors.raw_ingestor",
+      "method": "write_raw",
+      "input_params": {
+        "target_path": "s3://bucket/bronze/all_sources/",
+        "file_format": "parquet",
+        "partition_by": ["ingest_date"]
+      },
+      "depends_on": ["union_raw_1"]
+    }
+  },
+
+  "transform": {
+    "clean_data_1": {
+      "module": "transformers.cleaning",
+      "method": "clean_records",
+      "input_params": {
+        "drop_null_threshold": 0.3,
+        "rename_columns": true,
+        "trim_whitespace": true,
+        "standardize_timestamps": true
+      },
+      "depends_on": ["ingest_raw_1"]
+    },
+    "deduplicate_1": {
+      "module": "transformers.deduplication",
+      "method": "deduplicate",
+      "input_params": {
+        "primary_key": ["customer_id"],
+        "order_by": ["updated_at"],
+        "keep": "latest"
+      },
+      "depends_on": ["clean_data_1"]
+    },
+    "apply_rules_1": {
+      "module": "transformers.rules",
+      "method": "apply_rules",
+      "input_params": {
+        "ruleset": "configs/rules/business_rules.yaml",
+        "fail_on_missing_rule": false
+      },
+      "depends_on": ["deduplicate_1"]
+    },
+    "enrich_geolocation_1": {
+      "module": "transformers.enrichment",
+      "method": "enrich_with_geoip",
+      "input_params": {
+        "ip_column": "ip_address",
+        "geoip_db_path": "/opt/resources/geoip.mmdb"
+      },
+      "depends_on": ["deduplicate_1"]
+    },
+    "calculate_metrics_1": {
+      "module": "transformers.metrics",
+      "method": "compute_aggregates",
+      "input_params": {
+        "group_by": ["region", "signup_channel"],
+        "metrics": {
+          "customer_count": "count(*)",
+          "avg_ltv": "avg(lifetime_value)",
+          "active_rate": "avg(is_active)"
         }
       },
-      "validate_schema_1": {
-        "module": "extractors.schema_validator",
-        "method": "validate",
-        "input_params": {
-          "schema_path": "configs/schemas/source_schema.json"
-        },
-        "depends_on": ["read_source_1"]
-      },
-      "ingest_raw_1": {
-        "module": "extractors.raw_ingestor",
-        "method": "write_raw",
-        "input_params": {
-          "target_path": "s3://bucket/bronze/"
-        },
-        "depends_on": ["validate_schema_1"]
-      }
+      "depends_on": ["apply_rules_1"]
     },
-  
-    "transform": {
-      "clean_data_1": {
-        "module": "transformers.cleaning",
-        "method": "clean_records",
-        "input_params": {
-          "drop_null_threshold": 0.3,
-          "rename_columns": true
-        },
-        "depends_on": ["ingest_raw_1"]
+    "feature_engineering_1": {
+      "module": "transformers.feature_engineering",
+      "method": "build_features",
+      "input_params": {
+        "feature_set": [
+          "days_since_signup",
+          "total_orders_last_30d",
+          "churn_risk_score",
+          "engagement_bucket"
+        ]
       },
-      "apply_rules_1": {
-        "module": "transformers.rules",
-        "method": "apply_rules",
-        "input_params": {
-          "ruleset": "configs/rules/business_rules.yaml"
-        },
-        "depends_on": ["clean_data_1"]
-      },
-      "feature_engineering_1": {
-        "module": "transformers.feature_engineering",
-        "method": "build_features",
-        "input_params": {
-          "feature_set": ["feature_a", "feature_b", "feature_c"]
-        },
-        "depends_on": ["apply_rules_1"]
-      }
+      "depends_on": [
+        "apply_rules_1",
+        "enrich_geolocation_1"
+      ]
     },
-  
-    "load": {
-      "prepare_table_1": {
-        "module": "loaders.table_manager",
-        "method": "create_table_if_not_exists",
-        "input_params": {
-          "table_name": "gold.analytics_table",
-          "schema": "configs/schemas/gold_schema.json"
-        },
-        "depends_on": ["feature_engineering_1"]
+    "join_features_metrics_1": {
+      "module": "transformers.join",
+      "method": "join_on_keys",
+      "input_params": {
+        "left_key": ["customer_id"],
+        "right_key": ["customer_id"],
+        "join_type": "left"
       },
-      "write_target_1": {
-        "module": "loaders.target_writer",
-        "method": "write",
-        "input_params": {
-          "mode": "overwrite"
-        },
-        "depends_on": ["prepare_table_1"]
+      "depends_on": [
+        "feature_engineering_1",
+        "calculate_metrics_1"
+      ]
+    },
+    "data_quality_checks_1": {
+      "module": "transformers.data_quality",
+      "method": "run_checks",
+      "input_params": {
+        "checks_config_path": "configs/quality/customer_checks.yaml",
+        "fail_on_warning": false
       },
-      "publish_event_1": {
-        "module": "loaders.event_publisher",
-        "method": "publish",
-        "input_params": {
-          "topic": "pipeline.success.events"
-        },
-        "depends_on": ["write_target_1"]
-      }
+      "depends_on": ["join_features_metrics_1"]
+    }
+  },
+
+  "load": {
+    "prepare_table_customers_gold_1": {
+      "module": "loaders.table_manager",
+      "method": "create_table_if_not_exists",
+      "input_params": {
+        "table_name": "gold.customers_features",
+        "schema": "configs/schemas/gold_customers_features_schema.json",
+        "partition_by": ["region", "ingest_date"]
+      },
+      "depends_on": ["data_quality_checks_1"]
+    },
+    "write_customers_gold_1": {
+      "module": "loaders.target_writer",
+      "method": "write",
+      "input_params": {
+        "table_name": "gold.customers_features",
+        "mode": "overwrite",
+        "output_format": "parquet"
+      },
+      "depends_on": ["prepare_table_customers_gold_1"]
+    },
+    "prepare_table_metrics_1": {
+      "module": "loaders.table_manager",
+      "method": "create_table_if_not_exists",
+      "input_params": {
+        "table_name": "gold.customer_metrics",
+        "schema": "configs/schemas/gold_customer_metrics_schema.json",
+        "partition_by": ["region"]
+      },
+      "depends_on": ["calculate_metrics_1"]
+    },
+    "write_metrics_gold_1": {
+      "module": "loaders.target_writer",
+      "method": "write",
+      "input_params": {
+        "table_name": "gold.customer_metrics",
+        "mode": "append",
+        "output_format": "parquet"
+      },
+      "depends_on": ["prepare_table_metrics_1"]
+    },
+    "update_cache_1": {
+      "module": "loaders.cache_writer",
+      "method": "write_to_cache",
+      "input_params": {
+        "cache_type": "redis",
+        "key_prefix": "customer_features:",
+        "ttl_seconds": 3600
+      },
+      "depends_on": ["write_customers_gold_1"]
+    },
+    "publish_event_1": {
+      "module": "loaders.event_publisher",
+      "method": "publish",
+      "input_params": {
+        "topic": "pipeline.success.events",
+        "payload_template": "configs/events/pipeline_success_payload.json"
+      },
+      "depends_on": [
+        "write_customers_gold_1",
+        "write_metrics_gold_1",
+        "update_cache_1"
+      ]
+    },
+    "write_audit_log_1": {
+      "module": "loaders.audit_logger",
+      "method": "log_run",
+      "input_params": {
+        "target_table": "audit.pipeline_runs",
+        "include_row_counts": true,
+        "include_quality_summary": true
+      },
+      "depends_on": ["publish_event_1"]
     }
   }
-  
+}
