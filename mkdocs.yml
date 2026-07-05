@@ -1,0 +1,8 @@
+site_name: DagVista
+site_description: Dictionary-like data to validated Mermaid DAGs.
+theme:
+  name: material
+nav:
+  - Home: index.md
+  - Usage: usage.md
+  - Development: development.md

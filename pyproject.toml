@@ -1,58 +1,84 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling<1.27"]
+build-backend = "hatchling.build"
 
 [project]
-name = "etl-dag-viz"
+name = "dagvista"
 version = "0.1.0"
-description = "A Python-first DAG visualizer for declarative ETL pipeline configurations"
+description = "Dictionary-like data to validated Mermaid DAGs."
 readme = "README.md"
-requires-python = ">=3.8"
-license = {text = "MIT"}
+requires-python = ">=3.10"
+license = { text = "MIT" }
 authors = [
-    {name = "ETL DAG Visualizer Contributors"}
+  { name = "DagVista contributors" },
 ]
-keywords = ["etl", "dag", "visualization", "pipeline"]
+keywords = ["dag", "mermaid", "networkx", "graph", "pipeline"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+  "networkx>=3.0",
 ]
 
-dependencies = [
-    "fastapi>=0.104.0",
-    "uvicorn[standard]>=0.24.0",
-    "pydantic>=2.0.0",
-]
+[project.urls]
+Homepage = "https://github.com/dagvista/dagvista"
+Documentation = "https://dagvista.readthedocs.io"
+Repository = "https://github.com/dagvista/dagvista"
+Issues = "https://github.com/dagvista/dagvista/issues"
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.4.0",
-    "pytest-asyncio>=0.21.0",
-    "httpx>=0.25.0",
+  "build",
+  "mypy",
+  "pre-commit",
+  "pytest",
+  "pytest-cov",
+  "ruff",
+  "twine",
+]
+docs = [
+  "mkdocs",
+  "mkdocs-material",
 ]
 
-[project.scripts]
-etl-dag-viz = "etl_dag_viz.app:main"
+[tool.hatch.build.targets.wheel]
+packages = ["src/dagvista"]
 
-[tool.setuptools]
-packages = ["etl_dag_viz"]
+[tool.ruff]
+line-length = 88
+target-version = "py310"
 
-[tool.setuptools.package-data]
-etl_dag_viz = [
-    "templates/*.html",
-    "static/css/*.css",
-    "static/js/*.js",
-]
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+packages = ["dagvista"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["test"]
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
+addopts = "--cov=dagvista --cov-report=term-missing --cov-fail-under=90"
+testpaths = ["tests"]
+pythonpath = ["src"]
 
+[tool.coverage.run]
+branch = true
+source = ["dagvista"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
